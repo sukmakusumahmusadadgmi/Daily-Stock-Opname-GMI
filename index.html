@@ -33,6 +33,7 @@
   .tabs button.aktif { background: #1a73e8; color: #fff; }
   #scan { font-size: 20px; padding: 13px; border: 2px solid #1a73e8; }
   #kamera { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
+  #kamera video { width: 100%; display: block; }
   #hasil { margin: 10px 0; padding: 18px 10px; border-radius: 10px; text-align: center; font-weight: bold; font-size: 22px; background: #e8eaed; min-height: 70px; }
   #hasil .nama { display: block; font-weight: normal; font-size: 14px; margin-top: 6px; }
   .TERSCAN { background: #b6d7a8 !important; } .DUPLIKAT { background: #fff2cc !important; }
@@ -126,8 +127,20 @@
 
     <!-- scan -->
     <div id="tScan" class="panel">
-      <button id="btnKamera" class="abu" style="width:100%;margin-bottom:8px">Nyalakan kamera</button>
-      <div id="kameraBox" hidden><div id="kamera"></div></div>
+      <div class="baris" style="margin-bottom:8px">
+        <button id="btnKamera" class="abu">Nyalakan kamera</button>
+        <button id="btnFoto" class="abu">Foto barcode</button>
+      </div>
+      <input type="file" id="fotoInput" accept="image/*" capture="environment" hidden>
+      <div id="fotoTmp" style="display:none"></div>
+      <div id="kameraBox" hidden>
+        <div id="kamera"></div>
+        <input type="range" id="zoom" hidden style="width:100%;margin:2px 0 8px">
+        <div class="baris" style="margin-bottom:8px">
+          <button class="abu kecil" id="senter" hidden>Senter</button>
+          <button class="abu kecil" id="btnSelesaiCari">Selesai, tidak ketemu</button>
+        </div>
+      </div>
       <input type="text" id="scan" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Arahkan barcode scanner, kursor di sini">
       <div id="hasil">Siap scan</div>
       <ul class="daftar riwayat" id="riwayat"></ul>
@@ -1236,27 +1249,257 @@ function manualBanyak(daftar, centang, alasan) {
 }
 function manual(b, centang, alasan) { return manualBanyak([b], centang, alasan); }
 
-/* ---------------------------------------------------------------- kamera */
-var kam = null, kamAktif = false, lastText = '', lastT = 0;
-function startKamera() {
-  if (typeof Html5Qrcode === 'undefined') { toast('Pustaka kamera tidak termuat'); return; }
-  $('kameraBox').hidden = false;
-  var F = Html5QrcodeSupportedFormats;
-  kam = new Html5Qrcode('kamera', { formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.QR_CODE, F.DATA_MATRIX],
-                                    experimentalFeatures: { useBarCodeDetector: true }, verbose: false });
-  kam.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 300, height: 110 } }, function (text) {
-    var n = Date.now(); if (text === lastText && n - lastT < 2500) return;
-    lastText = text; lastT = n; proses(text, 'kamera', null);
-  }, function () {}).then(function () {
-    kamAktif = true; $('btnKamera').textContent = 'Matikan kamera';
-  }).catch(function (e) {
-    $('kameraBox').hidden = true; toast('Kamera tidak bisa dibuka: ' + (e && e.message || e));
+/* ---------------------------------------------------------------- kamera
+   Kamera live baru: membaca SEMUA barcode di satu frame (BarcodeDetector, Chrome Android),
+   memilih yang cocok dengan data toko, membuang sisanya. Kalau belum ada yang cocok, kamera
+   mengumpulkan kode selama WAKTU_CARI_MS (dus diputar) sebelum dicatat sebagai tidak ditemukan.
+   Perangkat tanpa BarcodeDetector (iPhone/Safari) memakai html5-qrcode, satu barcode per frame,
+   dengan aturan pemilihan yang sama. Semua hasil masuk lewat proses(), jadi antrean, log, dan
+   tampilan netral "TERCATAT" tidak berubah. */
+var WAKTU_CARI_MS = 5000;   // lama kamera mengumpulkan kode sebelum dianggap tidak ditemukan
+var BLOK_MS = 4000;         // kode yang baru diproses diabaikan selama ini (diperpanjang selama masih terlihat)
+var FORMAT_KAMERA = ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'qr_code', 'data_matrix'];
+
+var kam = null, kamAktif = false;
+var K = { jalan: false, mulai: false, mode: '', stream: null, video: null, det: null, track: null, timer: null, tik: null,
+          frame: 0, seen: {}, sesi: null, blok: {}, caps: {}, terap: null };
+
+function tampilPesan(t, kelas) { var b = $('hasil'); b.className = kelas || ''; b.textContent = t; }
+function tampilCari() {
+  var s = K.sesi; if (!s) return;
+  var sisa = Math.max(0, Math.ceil((WAKTU_CARI_MS - (Date.now() - s.mulai)) / 1000));
+  tampilPesan('Mencari... putar dus ke sisi lain (' + s.urut.length + ' kode terbaca, ' + sisa + ' dtk)');
+}
+
+function cobaTerap(o) {
+  try { var r = K.terap && K.terap({ advanced: [o] }); if (r && r.catch) r.catch(function () {}); } catch (e) {}
+}
+
+/** Nilai satu kode terhadap data toko: TERSCAN | DUPLIKAT | SALAH_TOKO | IMEI (valid, tidak dikenal) | LAIN | BUANG. */
+function nilaiKode(c) {
+  var p = putuskanScan(c, S.gudang, S.indeks);
+  if (p.hasil === 'COCOK') {
+    for (var i = 0; i < p.baris.length; i++) { var it = S.baris[p.baris[i]]; if (it && it.status !== 'SCAN') return 'TERSCAN'; }
+    return 'DUPLIKAT';
+  }
+  if (p.hasil === 'SALAH_TOKO') return 'SALAH_TOKO';
+  if (p.hasil === 'SALAH_BACA' || p.hasil === 'KOSONG') return 'BUANG';   // IMEI 15 digit gagal Luhn dan tidak ada di data: salah baca
+  return /^\d{15}$/.test(c) ? 'IMEI' : 'LAIN';
+}
+
+/** Tambah satu kode ke sesi pencarian. Mengembalikan true kalau sesi langsung diselesaikan (ada yang cocok). */
+function tambahKandidat(c, raw) {
+  var e = nilaiKode(c);
+  if (e === 'BUANG') return false;
+  if (!K.sesi) K.sesi = { mulai: Date.now(), kode: {}, urut: [] };
+  if (K.sesi.kode[c]) return false;
+  K.sesi.kode[c] = { raw: raw, tipe: e }; K.sesi.urut.push(c);
+  if (e === 'TERSCAN' || e === 'DUPLIKAT') { akhiriSesi(c); return true; }
+  tampilCari();
+  return false;
+}
+
+/** pilih = kode yang cocok. Tanpa pilih (waktu habis / tombol selesai): SALAH_TOKO, atau semua kode bila ada IMEI valid, atau diabaikan. */
+function akhiriSesi(pilih) {
+  var s = K.sesi; if (!s) return;
+  var raw = null;
+  if (pilih) raw = s.kode[pilih].raw;
+  else {
+    var salah = null, imei = false;
+    s.urut.forEach(function (c) {
+      if (s.kode[c].tipe === 'SALAH_TOKO' && !salah) salah = c;
+      if (s.kode[c].tipe === 'IMEI') imei = true;
+    });
+    if (salah) raw = s.kode[salah].raw;
+    else if (imei) raw = s.urut.slice(0, 6).map(function (c) { return s.kode[c].raw; }).join(' / ');   // satu baris log berisi semua kode terbaca
+  }
+  var now = Date.now();
+  s.urut.forEach(function (c) { K.blok[c] = now + BLOK_MS; });
+  K.sesi = null; K.seen = {};
+  if (raw) proses(raw, 'kamera', null); else tampilPesan('Tidak ada IMEI terbaca, coba lagi');
+}
+
+function cekSesi() {
+  if (!K.sesi) return;
+  if (Date.now() - K.sesi.mulai >= WAKTU_CARI_MS) akhiriSesi(null); else tampilCari();
+}
+
+/** Satu frame: daftar teks barcode yang terbaca. Kode diterima setelah terbaca di 2 frame berdekatan. */
+function prosesFrame(list) {
+  K.frame++;
+  var now = Date.now(), lihat = {};
+  list.forEach(function (raw) {
+    var c = uraiKode(raw).kompak;
+    if (c && c.length >= 6 && c.length <= 40) lihat[c] = raw;
+  });
+  Object.keys(lihat).forEach(function (c) {
+    if (K.blok[c] && K.blok[c] > now) { K.blok[c] = Math.max(K.blok[c], now + 2500); return; }
+    var s = K.seen[c];
+    if (s && K.frame - s.f <= 2) s.n++; else s = K.seen[c] = { n: 1, raw: lihat[c] };
+    s.f = K.frame;
+    if (s.n >= 2) tambahKandidat(c, lihat[c]);
   });
 }
+
+/* ---- kamera live (BarcodeDetector) */
+function buatDetektor() {
+  var cek = BarcodeDetector.getSupportedFormats ? BarcodeDetector.getSupportedFormats() : Promise.resolve(FORMAT_KAMERA);
+  return cek.then(function (ada) {
+    var pakai = FORMAT_KAMERA.filter(function (f) { return ada.indexOf(f) >= 0; });
+    if (!pakai.length) throw new Error('format barcode tidak didukung perangkat ini');
+    return new BarcodeDetector({ formats: pakai });
+  });
+}
+
+function startKamBaru() {
+  return buatDetektor().then(function (det) {
+    K.det = det;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('browser tidak mengizinkan kamera (butuh https)');
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  }).then(function (stream) {
+    K.stream = stream; K.track = stream.getVideoTracks()[0];
+    var v = document.createElement('video');
+    v.setAttribute('playsinline', ''); v.muted = true; v.autoplay = true; v.srcObject = stream;
+    $('kamera').innerHTML = ''; $('kamera').appendChild(v); K.video = v;
+    K.caps = K.track.getCapabilities ? K.track.getCapabilities() : {};
+    K.terap = function (c) { return K.track.applyConstraints(c); };
+    K.mode = 'baru';
+    return v.play().catch(function () {});
+  }).then(function () { K.jalan = true; loopKam(); });
+}
+
+function loopKam() {
+  if (!K.jalan) return;
+  var v = K.video;
+  if (!v || v.readyState < 2) { K.timer = setTimeout(loopKam, 100); return; }
+  K.det.detect(v).then(function (hasil) {
+    if (K.jalan) prosesFrame(hasil.map(function (h) { return h.rawValue; }));
+  }).catch(function () {}).then(function () {
+    if (K.jalan) K.timer = setTimeout(loopKam, 90);
+  });
+}
+
+/* ---- cadangan tanpa BarcodeDetector (iPhone/Safari): html5-qrcode, satu barcode per frame */
+function startKamLama() {
+  if (typeof Html5Qrcode === 'undefined') return Promise.reject(new Error('pustaka kamera tidak termuat'));
+  var F = Html5QrcodeSupportedFormats;
+  kam = new Html5Qrcode('kamera', { formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.QR_CODE, F.DATA_MATRIX], verbose: false });
+  return kam.start({ facingMode: 'environment' }, {
+    fps: 12,
+    qrbox: function (w, h) { return { width: Math.floor(w * 0.92), height: Math.floor(Math.min(h * 0.5, 200)) }; },
+    videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+  }, function (text) { prosesFrame([text]); }, function () {}).then(function () {
+    K.mode = 'lama';
+    try { K.caps = kam.getRunningTrackCapabilities() || {}; } catch (e) { K.caps = {}; }
+    K.terap = function (c) { return kam.applyVideoConstraints(c); };
+  });
+}
+
+/** Fokus kontinu, zoom, senter, tap-to-focus: hanya muncul bila didukung perangkat (umumnya Chrome Android). */
+function pasangKontrol() {
+  var c = K.caps || {}, z = $('zoom'), t = $('senter');
+  if (c.focusMode && c.focusMode.indexOf('continuous') >= 0) cobaTerap({ focusMode: 'continuous' });
+  if (c.zoom && c.zoom.max > c.zoom.min) {
+    z.min = c.zoom.min; z.max = Math.min(c.zoom.max, 6); z.step = c.zoom.step || 0.1;
+    z.value = Math.min(Math.max(1.5, c.zoom.min), z.max); z.hidden = false;
+    cobaTerap({ zoom: Number(z.value) });
+    z.oninput = function () { cobaTerap({ zoom: Number(z.value) }); };
+  } else z.hidden = true;
+  if (c.torch) {
+    var on = false; t.hidden = false; t.textContent = 'Senter';
+    t.onclick = function () { on = !on; cobaTerap({ torch: on }); t.textContent = on ? 'Matikan senter' : 'Senter'; };
+  } else t.hidden = true;
+  if (K.mode === 'baru' && K.video && c.focusMode && c.focusMode.indexOf('single-shot') >= 0) {
+    K.video.onclick = function (e) {
+      var r = K.video.getBoundingClientRect();
+      cobaTerap({ focusMode: 'single-shot', pointsOfInterest: [{ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }] });
+      setTimeout(function () { if (c.focusMode.indexOf('continuous') >= 0) cobaTerap({ focusMode: 'continuous' }); }, 1500);
+    };
+  }
+}
+
+function bersihKamera() {
+  K.jalan = false; clearTimeout(K.timer); clearInterval(K.tik);
+  if (K.stream) K.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+  K.stream = null; K.track = null; K.video = null; K.det = null; K.terap = null; K.caps = {}; K.sesi = null; K.mode = '';
+  $('zoom').hidden = true; $('senter').hidden = true;
+}
+
+function startKamera() {
+  if (K.mulai || kamAktif) return;
+  K.mulai = true; K.frame = 0; K.seen = {}; K.sesi = null; K.blok = {};
+  $('kameraBox').hidden = false; $('btnKamera').textContent = 'Menyalakan kamera...';
+  var p = ('BarcodeDetector' in window) ? startKamBaru() : startKamLama();
+  p.then(function () {
+    kamAktif = true; K.mulai = false; $('btnKamera').textContent = 'Matikan kamera';
+    K.tik = setInterval(cekSesi, 300);
+    pasangKontrol();
+  }).catch(function (e) {
+    K.mulai = false;
+    var lama = kam; kam = null;
+    bersihKamera(); if (lama) { try { lama.clear(); } catch (x) {} }
+    $('kamera').innerHTML = ''; $('kameraBox').hidden = true; $('btnKamera').textContent = 'Nyalakan kamera';
+    toast('Kamera tidak bisa dibuka: ' + (e && e.message || e));
+  });
+}
+
 function stopKamera() {
-  if (!kam || !kamAktif) { $('kameraBox').hidden = true; return; }
-  kam.stop().then(function () { try { kam.clear(); } catch (e) {} }).catch(function () {});
-  kamAktif = false; $('kameraBox').hidden = true; $('btnKamera').textContent = 'Nyalakan kamera';
+  if (!kamAktif && !K.mulai) { $('kameraBox').hidden = true; return; }
+  var lama = (K.mode === 'lama') ? kam : null;
+  kam = null; kamAktif = false; K.mulai = false;
+  bersihKamera();
+  if (lama) lama.stop().then(function () { try { lama.clear(); } catch (e) {} }).catch(function () {});
+  else $('kamera').innerHTML = '';
+  $('kameraBox').hidden = true; $('btnKamera').textContent = 'Nyalakan kamera';
+}
+
+/** Tombol "Selesai, tidak ketemu": akhiri pencarian sekarang tanpa menunggu waktu habis. */
+function selesaiCari() {
+  if (!K.sesi) { toast('Belum ada kode terbaca. Arahkan kamera ke barcode dulu.'); return; }
+  akhiriSesi(null);
+}
+
+/* ---- foto barcode (cadangan): kamera bawaan HP, fokusnya lebih baik daripada kamera di browser */
+function gambarDariFile(file) {
+  var dariBitmap = window.createImageBitmap ? createImageBitmap(file) : Promise.reject();
+  return dariBitmap.catch(function () {
+    return new Promise(function (ok, gagal) { var img = new Image(); img.onload = function () { ok(img); }; img.onerror = gagal; img.src = URL.createObjectURL(file); });
+  }).then(function (src) {
+    var w = src.width, h = src.height, k = Math.min(1, 2400 / Math.max(w, h));
+    var cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+    return cv;
+  });
+}
+
+function bacaFoto(file) {
+  if ('BarcodeDetector' in window) {
+    return buatDetektor().then(function (det) {
+      return gambarDariFile(file).then(function (cv) { return det.detect(cv); });
+    }).then(function (h) { return h.map(function (x) { return x.rawValue; }); });
+  }
+  if (typeof Html5Qrcode === 'undefined') return Promise.reject(new Error('pustaka kamera tidak termuat'));
+  var F = Html5QrcodeSupportedFormats;
+  var tmp = new Html5Qrcode('fotoTmp', { formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.QR_CODE, F.DATA_MATRIX], verbose: false });
+  return tmp.scanFileV2(file, false).then(
+    function (r) { try { tmp.clear(); } catch (e) {} return [r.decodedText]; },
+    function () { try { tmp.clear(); } catch (e) {} return []; });
+}
+
+function fotoBarcode(file) {
+  if (!file || !S.indeks) return;
+  tampilPesan('Membaca foto...');
+  K.sesi = null;
+  bacaFoto(file).then(function (daftar) {
+    var ada = {}, selesai = false;
+    for (var i = 0; i < daftar.length && !selesai; i++) {
+      var c = uraiKode(daftar[i]).kompak;
+      if (!c || c.length < 6 || c.length > 40 || ada[c]) continue;
+      ada[c] = true;
+      selesai = tambahKandidat(c, daftar[i]);
+    }
+    if (!selesai) { if (K.sesi) akhiriSesi(null); else tampilPesan('Barcode tidak terbaca di foto. Dekatkan dan ulangi.'); }
+  }).catch(function (e) { tampilPesan('Foto tidak bisa dibaca: ' + (e && e.message || e)); });
 }
 
 function segarkan() {
@@ -1281,6 +1524,9 @@ function init() {
   $('btnKeluar').onclick = keluar;
   $('btnSegarkan').onclick = segarkan;
   $('btnKamera').onclick = function () { kamAktif ? stopKamera() : startKamera(); };
+  $('btnSelesaiCari').onclick = selesaiCari;
+  $('btnFoto').onclick = function () { $('fotoInput').click(); };
+  $('fotoInput').onchange = function () { var f = this.files && this.files[0]; this.value = ''; fotoBarcode(f); };
   $('cari').oninput = renderBelum;
   $('modalBatal').onclick = tutupModal;
   $('modalSimpan').onclick = function () {
