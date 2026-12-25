@@ -58,8 +58,8 @@
   button.jenis.aktif { background: #1a73e8; color: #fff; }
   .aksiHitung input.jml { flex: 1; min-width: 0; padding: 10px; font-size: 18px; border: 2px solid #1a73e8; border-radius: 8px; }
   .aksiHitung .teks { flex: 1; font-size: 14px; }
-  #modal, #modalLapor, #modalSus { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 5; }
-  #modal .kotak, #modalLapor .kotak, #modalSus .kotak { background: #fff; border-radius: 12px; padding: 16px; width: 100%; max-width: 380px; }
+  #modal, #modalLapor { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 5; }
+  #modal .kotak, #modalLapor .kotak { background: #fff; border-radius: 12px; padding: 16px; width: 100%; max-width: 380px; }
   #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #323232; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; z-index: 9; max-width: 90%; }
   textarea { width: 100%; padding: 11px; border: 1px solid #b8bcc2; border-radius: 8px; font-family: inherit; font-size: 16px; resize: vertical; }
   .DITOLAK { background: #e57373 !important; }
@@ -122,16 +122,11 @@
       <button data-tab="tDemo">Demo <span id="nDemo"></span></button>
       <button data-tab="tHitung">Hitung <span id="nHitung"></span></button>
       <button data-tab="tManual">Manual <span id="nManual"></span></button>
-      <button data-tab="tSusulan">Susulan <span id="nSusulan"></span></button>
       <button data-tab="tCatatan">Catatan <span id="nCatatan"></span></button>
     </div>
 
     <!-- scan -->
     <div id="tScan" class="panel">
-      <div id="susBanner" class="kartu" style="background:#fff8e1;margin-bottom:8px" hidden>
-        <div id="susBannerTeks" style="font-weight:bold;margin-bottom:6px"></div>
-        <button class="abu kecil" id="susBannerKembali">Kembali ke daftar susulan</button>
-      </div>
       <div class="baris" style="margin-bottom:8px">
         <button id="btnKamera" class="abu">Nyalakan kamera</button>
         <button id="btnFoto" class="abu">Foto barcode</button>
@@ -143,6 +138,7 @@
         <input type="range" id="zoom" hidden style="width:100%;margin:2px 0 8px">
         <div class="baris" style="margin-bottom:8px">
           <button class="abu kecil" id="senter" hidden>Senter</button>
+          <button class="abu kecil" id="btnSelesaiCari">Selesai, tidak ketemu</button>
         </div>
       </div>
       <input type="text" id="scan" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Arahkan barcode scanner, kursor di sini">
@@ -199,34 +195,6 @@
       <ul class="daftar" id="listManual"></ul>
     </div>
 
-    <!-- susulan (auditor) -->
-    <div id="tSusulan" class="panel" hidden>
-      <button id="susBtnScan" style="width:100%;margin-bottom:8px">Scan unit susulan (kamera / scanner)</button>
-      <div class="sub" id="susRingkas" style="margin-bottom:6px">-</div>
-      <div class="baris" style="margin-bottom:6px">
-        <select id="susGudang"></select>
-        <select id="susTampil">
-          <option value="perlu">Perlu dicek</option>
-          <option value="temuan">Temuan: tidak ada</option>
-          <option value="selesai">Selesai / otomatis</option>
-        </select>
-      </div>
-      <div class="baris" style="margin-bottom:6px">
-        <select id="susUrut">
-          <option value="umur">Terlama dulu</option>
-          <option value="harga">Harga tertinggi</option>
-          <option value="gudang">Per gudang</option>
-        </select>
-        <select id="susUmur">
-          <option value="0">Semua umur</option>
-          <option value="3">3 hari atau lebih</option>
-          <option value="8">Lewat 7 hari (merah)</option>
-        </select>
-      </div>
-      <input type="text" id="susCari" placeholder="Cari nama / IMEI / SN" autocomplete="off" style="margin-bottom:8px">
-      <ul class="daftar" id="listSusulan"></ul>
-    </div>
-
     <!-- catatan -->
     <div id="tCatatan" class="panel" hidden>
       <div class="sub" style="margin-bottom:6px">Scan sesi ini yang perlu diperhatikan. Semua tetap tercatat di Sheets.</div>
@@ -253,21 +221,6 @@
     </div>
   </div>
 </div>
-<div id="modalSus" hidden>
-  <div class="kotak">
-    <div class="n" id="susModalNama" style="font-weight:bold"></div>
-    <div class="sub" id="susModalKode" style="margin-bottom:6px"></div>
-    <label for="susModalPreset">Alasan cepat</label>
-    <select id="susModalPreset"></select>
-    <label for="susModalAlasan" id="susModalLabel">Keterangan (wajib)</label>
-    <textarea id="susModalAlasan" rows="3" maxlength="200"></textarea>
-    <div class="galat-teks" id="susModalGalat"></div>
-    <div class="baris" style="margin-top:14px">
-      <button class="abu" id="susModalBatal">Batal</button>
-      <button id="susModalSimpan">Simpan</button>
-    </div>
-  </div>
-</div>
 <div id="modalLapor" hidden>
   <div class="kotak">
     <div style="font-weight:bold">Barang tidak ada di daftar</div>
@@ -291,7 +244,7 @@
    PENGATURAN: ganti baris ini dengan alamat Web App Apps Script
    (hasil Deploy > New deployment > Web app, berakhiran /exec)
    ============================================================ */
-var API_URL = 'https://script.google.com/macros/s/AKfycbwBH1AjlWu3naf-QaCroZpbbt64_GqzjBW-LwpfvJmMsRYIoXV1bjLThwAWPkgAdA/exec';
+var API_URL = 'https://script.google.com/macros/s/AKfycbxmI3wltkzO-T0MM_3ThwIthUvgV05YcZfGf1qha9how6AhL6A-ObU_SMvyJ6kKbUVVdA/exec';
 var MIN_ALASAN = 5;   // alasan cek manual minimal 5 karakter
 var KATEGORI_DEMO = /^DEMO/i;   // kategori yang dipindah ke tab Demo (contoh: DEMOUNIT)
 var ALASAN_DEMO = 'Unit demo/display, dicek fisik di etalase';   // alasan bawaan untuk centang massal di tab Demo (petugas boleh mengubah)
@@ -772,12 +725,11 @@ function sesiHabis() {
 }
 
 function terapkan(r, lanjut) {
-  S.auditor = (r.peran === 'AUDITOR');   // peran dari server; server tetap memeriksa ulang di setiap permintaan
   var tabel = r.kunci.map(function (k) { return [k[0], k[1] ? 'TOKEN' : 'PENUH', r.gl[k[2]], k[3], '']; });
   S.indeks = indeksDariTabel(tabel);
   S.baris = {}; S.urut = [];
   r.baris.forEach(function (b) {
-    S.baris[b[0]] = { nama: b[1], asli: b[2], status: b[3], alasan: b[4], tgl: b[5] || '', kat: b[6] || '', demo: false   /* unit demo diperlakukan seperti unit lain: masuk Belum/Scan, tanpa tab Demo */, kode: b[7] || '' }; S.urut.push(b[0]);
+    S.baris[b[0]] = { nama: b[1], asli: b[2], status: b[3], alasan: b[4], tgl: b[5] || '', kat: b[6] || '', demo: KATEGORI_DEMO.test(b[6] || ''), kode: b[7] || '' }; S.urut.push(b[0]);
   });
   S.antrean = ls('op_antrean_' + S.gudang) || [];
   // scan yang belum terkirim tetap dianggap terscan di layar
@@ -808,7 +760,7 @@ function terapkan(r, lanjut) {
 
 function mulai(offline) {
   $('login').hidden = true; $('utama').hidden = false;
-  $('judul').textContent = S.gudang; $('petugasInfo').textContent = 'Akun: ' + S.user + (S.auditor ? ' (AUDITOR)' : '') + (offline ? ' (offline, data tersimpan)' : '');
+  $('judul').textContent = S.gudang; $('petugasInfo').textContent = 'Akun: ' + S.user + (offline ? ' (offline, data tersimpan)' : '');
   gantiTab('tScan'); render(); statusSinkron();
   $('hasil').className = ''; $('hasil').textContent = 'Siap scan';
   $('scan').focus(); jagaLayar();
@@ -846,10 +798,6 @@ function render() {
   $('nCatatan').textContent = S.catatan.length ? '(' + S.catatan.length + ')' : '';
   document.querySelector('.tabs [data-tab="tDemo"]').hidden = d.total === 0;
   document.querySelector('.tabs [data-tab="tHitung"]').hidden = S.urutHitung.length === 0;
-  document.querySelector('.tabs [data-tab="tManual"]').hidden = !S.auditor;   // cek manual: hanya auditor
-  document.querySelector('.tabs [data-tab="tSusulan"]').hidden = !S.auditor;   // susulan unit belum ketemu: hanya auditor
-  $('btnJenisImei').hidden = !S.auditor; $('btnJenisTanpa').hidden = !S.auditor;   // hitung ber-IMEI/SN: hanya auditor
-  if (!S.auditor && $('jenisHitung').value !== 'TANPA_IMEI') $('jenisHitung').value = 'TANPA_IMEI';
   renderBelum(); renderDemo(); renderManual(); renderCatatan(); renderRiwayat();
   renderRingkasHitung(); if ($('tHitung').hidden) renderHitung();
 }
@@ -876,11 +824,11 @@ function renderBelum() {
     if (it.demo) { demoBelum++; continue; }
     if (q && (it.nama + ' ' + infoBaris(it)).toUpperCase().indexOf(q) < 0) continue;
     total++;
-    if (n < 150) { ul.appendChild(item(it.nama, infoBaris(it), S.auditor ? tombol('Cek manual', (function (x) { return function () { bukaModal(x); }; })(b)) : null)); n++; }
+    if (n < 150) { ul.appendChild(item(it.nama, infoBaris(it), tombol('Cek manual', (function (x) { return function () { bukaModal(x); }; })(b)))); n++; }
   }
   $('infoBelum').textContent = total + ' barang belum ditemukan' + (total > n ? ' (menampilkan ' + n + ', pakai pencarian)' : '') +
     (demoBelum ? '  |  ' + demoBelum + ' unit demo ada di tab Demo' : '') +
-    (total ? (S.auditor ? '  |  Belum ketemu? Cek fisik, lalu Cek manual (wajib alasan) atau hitung per model di tab Hitung.' : '  |  Semua unit wajib di-scan. Yang tidak ketemu akan dicek langsung oleh auditor.') : '');
+    (total ? '  |  Belum ketemu? Scan unitnya, atau hitung per model di tab Hitung (wajib alasan).' : '');
 }
 
 function daftarDemoTampil() {
@@ -1148,12 +1096,10 @@ function renderRiwayat() {
 }
 
 function gantiTab(id) {
-  ['tScan', 'tBelum', 'tDemo', 'tHitung', 'tManual', 'tSusulan', 'tCatatan'].forEach(function (t) { $(t).hidden = (t !== id); });
+  ['tScan', 'tBelum', 'tDemo', 'tHitung', 'tManual', 'tCatatan'].forEach(function (t) { $(t).hidden = (t !== id); });
   document.querySelectorAll('.tabs button').forEach(function (b) { b.className = b.getAttribute('data-tab') === id ? 'aktif' : ''; });
   if (id === 'tScan') $('scan').focus();
   if (id === 'tHitung') renderHitung();
-  if (id === 'tSusulan') { SUS.modeScan = false; muatSusulan(); }
-  susBannerTampil();
 }
 
 function statusSinkron() {
@@ -1198,7 +1144,6 @@ function proses(raw, sumber, jeda) {
     S.antrean.push({ id: uid(), t: new Date().toISOString(), u: S.user, raw: raw, src: sumber || 'scanner', jeda: (typeof jeda === 'number' ? jeda : null) });
     ls('op_antrean_' + S.gudang, S.antrean);
   }
-  var susCatat = susSetelahScan(h, asli);
   var tampak = tampilH_(h);
   var rec = { h: tampak, kode: p.kompak || raw.trim(), nama: nama, pesan: (tampak === h ? pesan : ''), asli: asli };   // saran 'Mirip' dan alasan disembunyikan
   S.riwayat.unshift(rec);
@@ -1208,7 +1153,6 @@ function proses(raw, sumber, jeda) {
   var sp = document.createElement('span'); sp.className = 'nama'; sp.textContent = nama || pesan; box.appendChild(sp);
   function baris2(t) { var x = document.createElement('span'); x.className = 'nama'; x.textContent = t; box.appendChild(x); }
   if (asli) baris2('IMEI/SN: ' + asli);
-  if (susCatat) baris2(susCatat);
   var terbaca = p.kompak || '';
   if (terbaca && (!asli || uraiKode(asli).kompak !== terbaca)) baris2('Terbaca: ' + terbaca);   // kode yang benar-benar dibaca scanner/kamera
   bunyi(tampak); render(); statusSinkron();
@@ -1269,7 +1213,7 @@ setInterval(function () {
   if (!$('utama').hidden && perluKirim() && Date.now() >= S.coba) kirim();
   if (!$('utama').hidden && S.antreanH.some(milikku) && Date.now() >= S.cobaH) kirimHitung();
 }, 3000);
-document.addEventListener('visibilitychange', function () { if (document.hidden && S.pin && S.token) { if (S.antrean.length) kirim(); if (S.antreanH.length) kirimHitung(); if (S.auditor) susKirim(); } });
+document.addEventListener('visibilitychange', function () { if (document.hidden && S.pin && S.token) { if (S.antrean.length) kirim(); if (S.antreanH.length) kirimHitung(); } });
 
 /* ---------------------------------------------------------------- manual */
 var modalBaris = null, modalDaftar = [];
@@ -1305,201 +1249,6 @@ function manualBanyak(daftar, centang, alasan) {
 }
 function manual(b, centang, alasan) { return manualBanyak([b], centang, alasan); }
 
-/* ---------------------------------------------------------------- susulan (khusus auditor)
-   Unit yang belum ketemu pada sesi sebelumnya, dibawa terus sampai selesai. Auditor menandai Ketemu / Tidak ada
-   (alasan wajib). Hasil masuk antrean lokal dulu, jadi tetap aman kalau sinyal putus, lalu dikirim otomatis. */
-var SUS = { rows: [], hari: '', merah: 7, antrean: [], kirim: false, modal: null, modeScan: false };
-// baris dari server: 0 kunci, 1 gudang, 2 kode, 3 nama, 4 kategori, 5 asli, 6 harga, 7 pertama, 8 terakhir, 9 status, 10 ket, 11 waktu, 12 oleh, 13 alasan
-var SUS_STATUS = { BELUM_DICEK: 'Belum dicek', TIDAK_ADA: 'Tidak ada (temuan)', KETEMU_SUSULAN: 'Ketemu (dicek auditor)',
-                   KETEMU_SCAN: 'Ketemu (discan)', KELUAR_STOK: 'Keluar dari stok', PINDAH_GUDANG: 'Pindah gudang' };
-
-function susUmur(r) {
-  var a = Date.parse(r[7] + 'T00:00:00+07:00'), b = Date.parse((SUS.hari || '') + 'T00:00:00+07:00');
-  if (!isFinite(b)) b = Date.now();
-  return isFinite(a) ? Math.max(0, Math.round((b - a) / 86400000)) : 0;
-}
-function susAntrean() { SUS.antrean = ls('op_sus_antrean') || []; }
-function susSimpanAntrean() { ls('op_sus_antrean', SUS.antrean); }
-
-function susTerapAntrean() {   // tampilkan hasil yang belum terkirim di atas data server
-  var peta = {};
-  SUS.rows.forEach(function (r) { peta[r[0]] = r; });
-  SUS.antrean.forEach(function (a) {
-    var r = peta[a.kunci]; if (!r) return;
-    r[9] = a.hasil === 'KETEMU' ? 'KETEMU_SUSULAN' : 'TIDAK_ADA';
-    r[10] = (a.hasil === 'KETEMU' ? 'Ditemukan fisik oleh ' : 'Tidak ditemukan fisik oleh ') + S.user + ' (menunggu kirim)';
-    r[13] = a.alasan;
-  });
-}
-
-function muatSusulan() {
-  if (!S.auditor) return;
-  susAntrean();
-  Promise.all([kirim(), susKirim()]).then(function () {
-    return api({ aksi: 'susulan', gudang: S.gudang, pin: S.pin, token: S.token }, 60000);
-  }).then(function (r) {
-    if (r && r.ok) {
-      SUS.rows = r.rows; SUS.hari = r.hari; SUS.merah = r.merah || 7;
-      ls('op_sus_data', { ts: Date.now(), rows: r.rows, hari: r.hari, merah: SUS.merah });
-      susTerapAntrean(); susIsiGudang(); renderSusulan();
-    } else if (r && r.error) toast('Susulan: ' + r.error);
-  }, function () {
-    var c = ls('op_sus_data');
-    if (c) { SUS.rows = c.rows; SUS.hari = c.hari; SUS.merah = c.merah || 7; susTerapAntrean(); susIsiGudang(); renderSusulan(); toast('Tidak ada koneksi. Memakai daftar tersimpan.'); }
-    else toast('Daftar susulan butuh koneksi internet.');
-  });
-}
-
-function susIsiGudang() {
-  var s = $('susGudang'), pilih = s.value || S.gudang, ada = {}, daftar = [];
-  SUS.rows.forEach(function (r) { if (!ada[r[1]]) { ada[r[1]] = 1; daftar.push(r[1]); } });
-  daftar.sort();
-  s.innerHTML = '';
-  var o0 = document.createElement('option'); o0.value = '*'; o0.textContent = 'Semua gudang'; s.appendChild(o0);
-  daftar.forEach(function (g) { var o = document.createElement('option'); o.value = g; o.textContent = g; s.appendChild(o); });
-  s.value = (pilih === '*' || ada[pilih]) ? pilih : '*';
-}
-
-function susKirim() {
-  susAntrean();
-  if (SUS.kirim || !SUS.antrean.length) return Promise.resolve();
-  SUS.kirim = true;
-  var batch = SUS.antrean.slice(0, 40);
-  return api({ aksi: 'susulanSimpan', gudang: S.gudang, pin: S.pin, token: S.token, items: batch }, 60000).then(function (r) {
-    if (!r || !r.ok) { if (r && r.error) toast('Susulan: ' + r.error); return; }
-    var proses = {}, ada = false;
-    (r.hasil || []).forEach(function (h) { proses[h.kunci] = 1; if (!h.ok) { ada = true; toast(h.error || 'Hasil susulan ditolak'); } });
-    SUS.antrean = SUS.antrean.filter(function (a) { return !proses[a.kunci]; });
-    susSimpanAntrean();
-    if (ada) setTimeout(muatSusulan, 300);
-  }, function () { /* offline: tetap di antrean */ }).then(function () { SUS.kirim = false; });
-}
-
-function susModalBuka(r, hasil) {
-  SUS.modal = { kunci: r[0], hasil: hasil };
-  $('susModalNama').textContent = r[3];
-  $('susModalKode').textContent = r[5] + ' | ' + r[1];
-  var pre = $('susModalPreset'); pre.innerHTML = '';
-  var opsi = hasil === 'KETEMU'
-    ? ['Unit ada, barcode rusak / tidak bisa discan', 'Unit ada, dicek fisik', 'Unit ada di etalase / display', 'Unit ada di gudang belakang / stok']
-    : ['Tidak ditemukan di toko setelah dicek fisik', 'Unit sudah dijual / keluar tetapi belum tercatat', 'Dicari di seluruh area, tidak ada'];
-  var o0 = document.createElement('option'); o0.value = ''; o0.textContent = '- pilih, atau ketik sendiri di bawah -'; pre.appendChild(o0);
-  opsi.forEach(function (x) { var o = document.createElement('option'); o.value = x; o.textContent = x; pre.appendChild(o); });
-  $('susModalLabel').textContent = hasil === 'KETEMU' ? 'Keterangan ketemu (wajib)' : 'Keterangan tidak ada (wajib)';
-  $('susModalAlasan').value = ''; $('susModalGalat').textContent = '';
-  $('modalSus').hidden = false; $('susModalAlasan').focus();
-}
-function susModalTutup() { $('modalSus').hidden = true; SUS.modal = null; }
-function susModalSimpan() {
-  var m = SUS.modal; if (!m) return;
-  var alasan = $('susModalAlasan').value.trim();
-  if (alasan.length < 5) { $('susModalGalat').textContent = 'Keterangan wajib diisi (minimal 5 huruf).'; return; }
-  susAntrean();
-  SUS.antrean = SUS.antrean.filter(function (a) { return a.kunci !== m.kunci; });
-  SUS.antrean.push({ kunci: m.kunci, hasil: m.hasil, alasan: alasan, t: Date.now() });
-  susSimpanAntrean();
-  susTerapAntrean(); susModalTutup(); renderSusulan();
-  susKirim().then(function () { renderSusulan(); });
-}
-
-function renderSusulan() {
-  var ul = $('listSusulan'); ul.innerHTML = '';
-  var g = $('susGudang').value || '*', tampil = $('susTampil').value, urut = $('susUrut').value;
-  var minUmur = parseInt($('susUmur').value, 10) || 0, q = ($('susCari').value || '').trim().toUpperCase();
-  var perlu = 0, merah = 0, temuan = 0, selesai = 0, daftar = [];
-  SUS.rows.forEach(function (r) {
-    if (g !== '*' && r[1] !== g) return;
-    var st = r[9], umur = susUmur(r);
-    if (st === 'BELUM_DICEK') { perlu++; if (umur > SUS.merah) merah++; }
-    else if (st === 'TIDAK_ADA') temuan++; else selesai++;
-    var kelompok = st === 'BELUM_DICEK' ? 'perlu' : st === 'TIDAK_ADA' ? 'temuan' : 'selesai';
-    if (kelompok !== tampil) return;
-    if (minUmur && umur < minUmur) return;
-    if (q && (r[3] + ' ' + r[5] + ' ' + r[0]).toUpperCase().indexOf(q) < 0) return;
-    daftar.push({ r: r, umur: umur });
-  });
-  daftar.sort(function (a, b) {
-    if (urut === 'harga') return (Number(b.r[6]) || 0) - (Number(a.r[6]) || 0) || b.umur - a.umur;
-    if (urut === 'gudang') return a.r[1] < b.r[1] ? -1 : a.r[1] > b.r[1] ? 1 : b.umur - a.umur;
-    return b.umur - a.umur;
-  });
-  $('nSusulan').textContent = SUS.rows.filter(function (r) { return r[9] === 'BELUM_DICEK'; }).length ? '(' + SUS.rows.filter(function (r) { return r[9] === 'BELUM_DICEK'; }).length + ')' : '';
-  $('susRingkas').textContent = 'Perlu dicek ' + perlu + (merah ? ' (' + merah + ' lewat ' + SUS.merah + ' hari)' : '') + '  |  Temuan tidak ada ' + temuan + '  |  Selesai ' + selesai +
-    (SUS.antrean.length ? '  |  ' + SUS.antrean.length + ' menunggu kirim' : '');
-  var maks = 150;
-  daftar.slice(0, maks).forEach(function (d) {
-    var r = d.r, st = r[9], li = document.createElement('li'); li.className = 'menyamping';
-    if (st === 'BELUM_DICEK' && d.umur > SUS.merah) li.style.background = '#fce8e6';
-    var isi = document.createElement('div'); isi.className = 'isi';
-    var n = document.createElement('div'); n.className = 'n'; n.textContent = r[3];
-    var k = document.createElement('div'); k.className = 'k'; k.textContent = r[5] + '  |  ' + r[1];
-    var k2 = document.createElement('div'); k2.className = 'k';
-    k2.textContent = 'Umur ' + d.umur + ' hari' + (Number(r[6]) ? '  |  Rp ' + Number(r[6]).toLocaleString('id-ID') : '') + '  |  ' + (SUS_STATUS[st] || st);
-    isi.appendChild(n); isi.appendChild(k); isi.appendChild(k2);
-    if (r[10]) { var k3 = document.createElement('div'); k3.className = 'k'; k3.textContent = r[10] + (r[13] ? ' - ' + r[13] : ''); isi.appendChild(k3); }
-    li.appendChild(isi);
-    if (st === 'BELUM_DICEK' || st === 'TIDAK_ADA') {
-      var bt = document.createElement('div'); bt.style.cssText = 'display:flex;gap:6px';
-      bt.appendChild(tombol('Ketemu', function () { susModalBuka(r, 'KETEMU'); }));
-      if (st === 'BELUM_DICEK') bt.appendChild(tombol('Tidak ada', function () { susModalBuka(r, 'TIDAK_ADA'); }));
-      li.appendChild(bt);
-    }
-    ul.appendChild(li);
-  });
-  if (!daftar.length) { var kosong = document.createElement('li'); kosong.textContent = SUS.rows.length ? 'Tidak ada unit pada pilihan ini.' : 'Belum ada daftar susulan. Daftar terisi saat "Simpan & mulai baru" dijalankan.'; ul.appendChild(kosong); }
-  else if (daftar.length > maks) { var lagi = document.createElement('li'); lagi.textContent = 'Menampilkan ' + maks + ' dari ' + daftar.length + '. Persempit dengan filter atau pencarian.'; ul.appendChild(lagi); }
-}
-
-/* ---- scan di tab Susulan: memakai mesin scan yang sama dengan tab Scan (kamera / scanner), hasilnya langsung dikaitkan ke daftar susulan */
-function susSisaGudang() {
-  var n = 0;
-  SUS.rows.forEach(function (r) { if (r[1] === S.gudang && r[9] === 'BELUM_DICEK') n++; });
-  return n;
-}
-function susBannerTampil() {
-  var b = $('susBanner'); if (!b) return;
-  b.hidden = !(SUS.modeScan && S.auditor);
-  if (!b.hidden) $('susBannerTeks').textContent = 'MODE SUSULAN | Gudang ' + S.gudang + ' | Sisa belum dicek: ' + susSisaGudang();
-}
-/** Pindah gudang tanpa login ulang. Hanya berhasil kalau PIN yang dipakai login adalah PIN induk auditor. */
-function pindahGudang(g) {
-  if (!g || g === S.gudang) return Promise.resolve(true);
-  toast('Pindah ke gudang ' + g + '...');
-  return Promise.all([kirim(), kirimHitung()]).then(function () {
-    return api({ aksi: 'muat', gudang: g, pin: S.pin, token: S.token }, 60000);
-  }).then(function (r) {
-    if (!r || !r.ok) { toast('Tidak bisa pindah ke gudang ' + g + ': ' + ((r && r.error) || 'gagal') + '. Keluar lalu masuk lagi dengan PIN induk auditor.'); return false; }
-    var lama = S.gudang;
-    S.gudang = g;
-    S.antrean = ls('op_antrean_' + g) || []; S.antreanH = ls('op_hitung_' + g) || [];   // antrean milik gudang baru (jangan tercampur dengan gudang lama)
-    terapkan(r); ls('op_data', { gudang: g, ts: Date.now(), r: r });
-    var s = ls('op_sesi'); if (s) { s.gudang = g; ls('op_sesi', s); }
-    var lg = ls('op_login'); if (lg) { lg.gudang = g; ls('op_login', lg); }
-    $('judul').textContent = g; render(); statusSinkron();
-    return true;
-  }, function () { toast('Pindah gudang butuh koneksi internet.'); return false; });
-}
-function susMulaiScan() {
-  var g = $('susGudang').value, tujuan = (g && g !== '*') ? g : S.gudang;
-  pindahGudang(tujuan).then(function (ok) {
-    if (!ok) return;
-    SUS.modeScan = true; gantiTab('tScan');
-    tampilPesan('Siap scan unit susulan');
-  });
-}
-/** Dipanggil proses() setelah satu scan. Mengembalikan teks tambahan untuk layar hasil ('' bila bukan mode susulan). */
-function susSetelahScan(h, asli) {
-  if (!SUS.modeScan || !S.auditor) return '';
-  if (h !== 'TERSCAN' && h !== 'DUPLIKAT') return '';
-  var k = uraiKode(asli).kompak, baris = null;
-  SUS.rows.forEach(function (r) { if (r[0] === k && r[1] === S.gudang) baris = r; });
-  if (!baris) return 'SUSULAN: bukan unit susulan';
-  if (baris[9] !== 'BELUM_DICEK' && baris[9] !== 'TIDAK_ADA') return 'SUSULAN: unit ini sudah selesai (' + (SUS_STATUS[baris[9]] || baris[9]) + ')';
-  baris[9] = 'KETEMU_SCAN'; baris[10] = 'Discan oleh ' + S.user + ' (menunggu kirim)';
-  susBannerTampil();
-  return 'SUSULAN: KETEMU via scan (tercatat)';
-}
-
 /* ---------------------------------------------------------------- kamera
    Kamera live baru: membaca SEMUA barcode di satu frame (BarcodeDetector, Chrome Android),
    memilih yang cocok dengan data toko, membuang sisanya. Kalau belum ada yang cocok, kamera
@@ -1507,7 +1256,7 @@ function susSetelahScan(h, asli) {
    Perangkat tanpa BarcodeDetector (iPhone/Safari) memakai html5-qrcode, satu barcode per frame,
    dengan aturan pemilihan yang sama. Semua hasil masuk lewat proses(), jadi antrean, log, dan
    tampilan netral "TERCATAT" tidak berubah. */
-var WAKTU_CARI_MS = 4000;   // lama kamera mengumpulkan kode sebelum dianggap tidak ditemukan
+var WAKTU_CARI_MS = 5000;   // lama kamera mengumpulkan kode sebelum dianggap tidak ditemukan
 var BLOK_MS = 4000;         // kode yang baru diproses diabaikan selama ini (diperpanjang selama masih terlihat)
 var FORMAT_KAMERA = ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'qr_code', 'data_matrix'];
 
@@ -1704,6 +1453,12 @@ function stopKamera() {
   $('kameraBox').hidden = true; $('btnKamera').textContent = 'Nyalakan kamera';
 }
 
+/** Tombol "Selesai, tidak ketemu": akhiri pencarian sekarang tanpa menunggu waktu habis. */
+function selesaiCari() {
+  if (!K.sesi) { toast('Belum ada kode terbaca. Arahkan kamera ke barcode dulu.'); return; }
+  akhiriSesi(null);
+}
+
 /* ---- foto barcode (cadangan): kamera bawaan HP, fokusnya lebih baik daripada kamera di browser */
 function gambarDariFile(file) {
   var dariBitmap = window.createImageBitmap ? createImageBitmap(file) : Promise.reject();
@@ -1769,17 +1524,11 @@ function init() {
   $('btnKeluar').onclick = keluar;
   $('btnSegarkan').onclick = segarkan;
   $('btnKamera').onclick = function () { kamAktif ? stopKamera() : startKamera(); };
+  $('btnSelesaiCari').onclick = selesaiCari;
   $('btnFoto').onclick = function () { $('fotoInput').click(); };
   $('fotoInput').onchange = function () { var f = this.files && this.files[0]; this.value = ''; fotoBarcode(f); };
   $('cari').oninput = renderBelum;
   $('modalBatal').onclick = tutupModal;
-  $('susModalBatal').onclick = susModalTutup;
-  $('susBtnScan').onclick = susMulaiScan;
-  $('susBannerKembali').onclick = function () { SUS.modeScan = false; gantiTab('tSusulan'); };
-  $('susModalSimpan').onclick = susModalSimpan;
-  $('susModalPreset').onchange = function () { if (this.value) $('susModalAlasan').value = this.value; };
-  ['susGudang', 'susTampil', 'susUrut', 'susUmur'].forEach(function (i) { $(i).onchange = renderSusulan; });
-  $('susCari').oninput = renderSusulan;
   $('modalSimpan').onclick = function () {
     var a = $('modalAlasan').value.replace(/\s+/g, ' ').trim();
     if (a.length < MIN_ALASAN) { $('modalGalat').textContent = 'Alasan wajib diisi, minimal ' + MIN_ALASAN + ' karakter.'; $('modalAlasan').focus(); return; }
