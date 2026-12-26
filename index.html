@@ -1182,6 +1182,8 @@ function proses(raw, sumber, jeda) {
   if (!raw.trim()) return null;
   var p = putuskanScan(raw, S.gudang, S.indeks);
   if (p.hasil === 'KOSONG') return null;
+  var luar = susScanLuarStok(p);
+  if (luar) return luar;
   var h = p.hasil, nama = '', pesan = p.catatan || '', asli = '';
   if (h === 'COCOK') {
     var target = null;
@@ -1486,6 +1488,41 @@ function susMulaiScan() {
     SUS.modeScan = true; gantiTab('tScan');
     tampilPesan('Siap scan unit susulan');
   });
+}
+/**
+ * Mode susulan: unit susulan yang tidak ada di stok hari ini (tersaring filter) tetap bisa discan.
+ * Hasilnya dikirim sebagai "Ketemu" lewat antrean susulan. Mengembalikan null kalau bukan kasus ini.
+ */
+function susScanLuarStok(p) {
+  if (!SUS.modeScan || !S.auditor) return null;
+  if (p.hasil !== 'TIDAK_DITEMUKAN' && p.hasil !== 'SALAH_BACA') return null;
+  var k = p.kompak, baris = null;
+  if (!k) return null;
+  SUS.rows.forEach(function (r) {
+    if (r[1] !== S.gudang) return;
+    var u = uraiKode(r[5]);
+    if (r[0] === k || (k.length >= MIN_TOKEN && u.token.indexOf(k) >= 0)) baris = r;
+  });
+  if (!baris) return null;
+  var baru = baris[9] === 'BELUM_DICEK' || baris[9] === 'TIDAK_ADA';
+  if (!baru && baris[9] !== 'KETEMU_SUSULAN') return null;
+  if (baru) {
+    susAntrean();
+    SUS.antrean = SUS.antrean.filter(function (a) { return a.kunci !== baris[0]; });
+    SUS.antrean.push({ kunci: baris[0], hasil: 'KETEMU', alasan: 'Discan di mode susulan', t: Date.now() });
+    susSimpanAntrean(); susTerapAntrean(); susKirim();
+  }
+  var h = baru ? 'TERSCAN' : 'DUPLIKAT';
+  var rec = { h: h, kode: k, nama: baris[3], pesan: '', asli: baris[5] };
+  S.riwayat.unshift(rec);
+  if (!baru) S.catatan.unshift(rec);
+  var box = $('hasil'); box.className = h; box.innerHTML = '';
+  box.appendChild(document.createTextNode(JUDUL[h]));
+  [baris[3], 'IMEI/SN: ' + baris[5], baru ? 'SUSULAN: KETEMU via scan (tercatat)' : 'SUSULAN: unit ini sudah tercatat ketemu'].forEach(function (t) {
+    var x = document.createElement('span'); x.className = 'nama'; x.textContent = t; box.appendChild(x);
+  });
+  susBannerTampil(); bunyi(h); render(); statusSinkron();
+  return rec;
 }
 /** Dipanggil proses() setelah satu scan. Mengembalikan teks tambahan untuk layar hasil ('' bila bukan mode susulan). */
 function susSetelahScan(h, asli) {
