@@ -225,6 +225,7 @@
       </div>
       <input type="text" id="susCari" placeholder="Cari nama / IMEI / SN" autocomplete="off" style="margin-bottom:8px">
       <ul class="daftar" id="listSusulan"></ul>
+      <div id="susNon" style="margin-top:16px"></div>
     </div>
 
     <!-- catatan -->
@@ -1336,6 +1337,7 @@ function susTerapAntrean() {   // tampilkan hasil yang belum terkirim di atas da
 
 function muatSusulan() {
   if (!S.auditor) return;
+  susNonKirim();
   susAntrean();
   Promise.all([kirim(), susKirim()]).then(function () {
     return api({ aksi: 'susulan', gudang: S.gudang, pin: S.pin, token: S.token }, 60000);
@@ -1523,6 +1525,35 @@ function susScanLuarStok(p) {
   });
   susBannerTampil(); bunyi(h); render(); statusSinkron();
   return rec;
+}
+/* Susulan barang tanpa IMEI/SN (perlu sinyal). */
+var SUSNON = [];
+function susNonKirim(item) {
+  return api({ aksi: 'susulanNon', item: item, gudang: S.gudang, pin: S.pin, token: S.token }, 60000).then(function (r) {
+    if (r && r.rows) { SUSNON = r.rows; susNonTampil(); }
+    if (item && !(r && r.ok)) alert((r && r.error) || 'Gagal menyimpan.');
+  }, function () { if (item) alert('Tidak ada sinyal. Hasil hitung BELUM tersimpan, coba lagi.'); });
+}
+function susNonTampil() {
+  var box = $('susNon'), pilih = $('susGudang').value; box.innerHTML = '';
+  var ada = SUSNON.some(function (r) { return r[0] === pilih; });
+  var rows = SUSNON.filter(function (r) { return !ada || r[0] === pilih; });
+  function el(tag, teks, induk) { var e = document.createElement(tag); if (teks) e.textContent = teks; induk.appendChild(e); return e; }
+  el('b', 'Non IMEI/SN: ' + rows.length + ' produk (selisih / belum dihitung)', box);
+  rows.sort(function (a, b) { return (a[6] === 'SELISIH' ? 0 : 1) - (b[6] === 'SELISIH' ? 0 : 1); });
+  rows.forEach(function (r) {
+    var d = el('div', '', box); d.className = 'kartu'; d.style.marginTop = '8px';
+    el('div', r[2], d).style.fontWeight = 'bold';
+    el('div', r[0] + ' | ' + r[1] + ' | sejak ' + r[5], d).className = 'sub';
+    el('div', 'Saldo sistem: ' + r[3] + (r[6] === 'SELISIH' ? ' | terakhir dihitung: ' + r[4] : ' | belum dihitung'), d);
+    var j = el('input', '', d); j.type = 'number'; j.min = '0'; j.inputMode = 'numeric'; j.placeholder = 'Jumlah fisik';
+    var k = el('input', '', d); k.type = 'text'; k.maxLength = 200; k.placeholder = 'Keterangan (wajib kalau selisih)';
+    el('button', 'Simpan', d).onclick = function () {
+      if (j.value === '') { alert('Isi jumlah fisik dulu.'); return; }
+      this.disabled = true; var tombol = this;
+      susNonKirim({ gudang: r[0], kode: r[1], jumlah: Number(j.value), ket: k.value }).then(function () { tombol.disabled = false; });
+    };
+  });
 }
 /** Dipanggil proses() setelah satu scan. Mengembalikan teks tambahan untuk layar hasil ('' bila bukan mode susulan). */
 function susSetelahScan(h, asli) {
@@ -1812,6 +1843,7 @@ function init() {
   $('modalBatal').onclick = tutupModal;
   $('susModalBatal').onclick = susModalTutup;
   $('susBtnScan').onclick = susMulaiScan;
+  $('susGudang').addEventListener('change', susNonTampil);
   $('susBannerKembali').onclick = function () { SUS.modeScan = false; gantiTab('tSusulan'); };
   $('susModalSimpan').onclick = susModalSimpan;
   $('susModalPreset').onchange = function () { if (this.value) $('susModalAlasan').value = this.value; };
